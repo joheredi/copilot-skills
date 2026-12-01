@@ -110,6 +110,7 @@ Agent-merge ticks may forbid the session from requesting reviewers. In that case
      - the question
      - the options, each with its consequences
      - the evidence: code `path:line`, issue ACs, design docs, vendor docs
+     - **for any legal, fiscal, tax or vendor-behavior question, the official sources.** Before deciding or escalating, search and cite them: for Mexico, SAT/DOF publications such as Anexo 20 and its filling guide, catalogs, and RMF rules; vendor API docs such as Facturapi. Quote the clause that applies. Secondary blogs aren't authoritative.
      - your provisional pick
   2. Consult two read-only subagents from different model families in parallel: `claude-opus-5.5` and `gemini-4-argon`. Ask each one to challenge the pick and choose an option with its rationale.
   3. **Decide yourself when** both consultants agree, or one agrees and the other's objection is answered by evidence. The chosen option must also stay inside the issue's ACs, the repo's design decisions and its instructions.
@@ -117,7 +118,8 @@ Agent-merge ticks may forbid the session from requesting reviewers. In that case
   5. Prefer reversible options. When a choice is costly to undo, pick the option that fails closed.
 - **Escalate to the user only for:**
   - changes to an issue's ACs, scope, or a recorded design decision
-  - legal, fiscal or compliance interpretations with no authoritative source
+  - legal, fiscal or compliance questions that the official sources you searched (see the brief) don't answer, with the searched sources listed in the question
+  - any option that conflicts with a restriction the user stated for this run (for example "no tolerance"). Only the user can amend their own rules. Bring the official-source analysis showing which options are compliant.
   - spending money, credentials, production data or production deploys
   - weakening the merge gate
   - the two consultants still disagreeing after one rebuttal round
