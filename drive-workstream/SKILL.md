@@ -21,7 +21,7 @@ Variables:
 
 The main session is the coordinator. It does not write feature code. It selects work, writes kickoffs, routes decisions, enforces the merge gate and merges.
 
-**Keep the coordinator cheap.** In past runs it cost more than all implementers combined, because every wake re-reads its whole context. Run it on a mid-tier model or at medium reasoning effort if the user agrees. Never poll with sleeps. Wait for child reports, and let `manage_agent_merge` keep children alive. Batch the work done in one wake: gate checks, merges and follow-ups.
+**Keep the coordinator cheap.** In past runs it cost more than all implementers combined, because every wake re-reads its whole context. Run it on a mid-tier model or at medium reasoning effort if the user agrees. Never poll with sleeps. Its only scheduled wake is the 20-minute automation in §2, and a wake with nothing to do ends immediately. Batch the work done in one wake: gate checks, merges, decisions and follow-ups.
 
 ## 0. Discover the repository's gates first
 
@@ -95,6 +95,8 @@ Every kickoff contains:
   - Factual PR-body corrections are pre-approved.
   - Never merge or enable auto-merge.
   - **Message the coordinator only when:** the PR opens (with its number), it is merge-ready (with the head SHA), a decision is needed, or you are blocked. Keep routine progress in your own session.
+  - **Monitor cheaply while waiting.** Once you've reported merge-ready, or while you're paused for a decision, check the PR only every 30 minutes or so. Stay quiet unless the head, CI, review or threads changed. In one run, a merge-ready session ran 89 checks overnight.
+  - **When you send a decision request, include a brief:** the options, their consequences, evidence with `path:line`, and your recommendation. The coordinator decides from it with a model panel, usually without involving the user.
 - **Merge gate:** state the gate from §3 so the session knows what "merge-ready" means.
 
 6. When the session reports its PR, enable continuous monitoring with `manage_agent_merge` (`enabled: true`; `address_reviews`, `fix_ci` and `resolve_conflicts` true; `merge_pr` false), then record the PR in `ws_runs`.
@@ -103,19 +105,37 @@ Agent-merge ticks may forbid the session from requesting reviewers. In that case
 
 ## 2. Coordinate while sessions work
 
-- **Answer decisions in scope.** Prefer the smallest change that preserves the design. Bring genuine product, policy or risk decisions to the user with `ask_user`. Don't guess them.
-- **Never let one PR's user question stall the others.**
-  - Mark that issue `blocked_human`.
-  - Finish all autonomous work first: gate checks, merges, branch updates, spawns and answers to sessions.
-  - Then ask every pending user question in a single `ask_user`.
-  - Tell the waiting session to continue on anything the question doesn't block.
+- **Decide autonomously, using a decision panel.** Don't wait for the user on decisions you can make well. For each decision a session raises (or that you face):
+  1. Write a short decision brief:
+     - the question
+     - the options, each with its consequences
+     - the evidence: code `path:line`, issue ACs, design docs, vendor docs
+     - your provisional pick
+  2. Consult two read-only subagents from different model families in parallel: `claude-opus-5.5` and `gemini-4-argon`. Ask each one to challenge the pick and choose an option with its rationale.
+  3. **Decide yourself when** both consultants agree, or one agrees and the other's objection is answered by evidence. The chosen option must also stay inside the issue's ACs, the repo's design decisions and its instructions.
+  4. Tell the session the decision. Record it, with its rationale and dissent, in a comment on the PR or issue, tagged `Coordinator decision (panel: Opus, Argon)`, so the user can review or overrule it later. Then add a row to `ws_state`.
+  5. Prefer reversible options. When a choice is costly to undo, pick the option that fails closed.
+- **Escalate to the user only for:**
+  - changes to an issue's ACs, scope, or a recorded design decision
+  - legal, fiscal or compliance interpretations with no authoritative source
+  - spending money, credentials, production data or production deploys
+  - weakening the merge gate
+  - the two consultants still disagreeing after one rebuttal round
+
+  Product and policy questions that the ACs, design docs or authoritative sources already answer don't need the user.
+- **Never let a user question stall other work.**
+  - Mark that issue `blocked_human` and tell its session to continue on anything the question doesn't block.
+  - Finish all autonomous work first: gate checks, merges, branch updates, spawns and panel decisions.
+  - Then ask every pending user question in a single `ask_user`. Include the panel's analysis and your recommendation for each.
+  - If the user is away and a later wake finds a question still unanswered, keep working on everything else.
+- **Stay awake on a schedule.** A message from a child doesn't reliably wake an idle coordinator: in one run, a merge-ready report sat for about 10 hours. At the start of the run, attach a session automation to yourself with `save_session_automation`: `interval: "minutes"`, `every_minutes: 20`. Its prompt is: "Wake: process pending child messages, run the merge gate on the next-to-merge PR, merge if it passes, make panel decisions, start newly unblocked issues; if nothing changed, end immediately." Keep each wake cheap: if nothing changed, end right away. Clear the automation when the run finishes.
 - **Fix cross-PR contracts early.** When two sessions must agree on routes, payloads or files, decide once and message both sessions, then record the contract for later kickoffs.
 - **Contain scope when review rounds don't converge.** This happens when reviewers keep finding new callers or variants of the same problem.
   - Tell the session to close the whole class structurally: one enforcement point, an assertion, or a test that enumerates every caller.
   - Move pre-existing (main-owned) or lifecycle-wide problems into follow-up issues.
   - For fairness or throughput findings with no correctness, data or permission risk, defer non-trivial fixes to one consolidated follow-up issue.
   - Keep correctness findings in the PR.
-  - If it still doesn't converge, ask the user how to steer it.
+  - If it still doesn't converge, take it to the decision panel (above). Escalate to the user only if the structural fix would change the ACs.
 - **Shared environment.** If a shared dependency such as Docker drops, check it, restart it once if it fully exited, and tell every affected session to rerun. A skipped test run is not a passing run.
 - **Messages:**
   - Lead with the ask or decision, and only send when it changes what the recipient does.
